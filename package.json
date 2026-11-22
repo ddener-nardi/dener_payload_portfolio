@@ -1,0 +1,59 @@
+{
+  "name": "dener_payload_portfolio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3000",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "generate:types": "payload generate:types",
+    "generate:importmap": "payload generate:importmap",
+    "seed": "tsx --env-file=.env scripts/seed.ts",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose stop postgres",
+    "db:migrate": "payload migrate",
+    "db:atlas": "tsx --env-file=.env scripts/migrate-atlas.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "format": "prettier --write src scripts tests *.mjs *.json *.yaml README.md",
+    "db:migrate:create": "payload migrate:create",
+    "db:migrate:status": "payload migrate:status"
+  },
+  "dependencies": {
+    "@gsap/react": "^2.1.2",
+    "@payloadcms/db-postgres": "3.93.0",
+    "@payloadcms/next": "3.93.0",
+    "@payloadcms/storage-vercel-blob": "3.93.0",
+    "@payloadcms/ui": "3.93.0",
+    "@tailwindcss/postcss": "^4.3.0",
+    "dotenv": "^16.6.1",
+    "graphql": "^16.11.0",
+    "gsap": "^3.13.0",
+    "lenis": "^1.3.27",
+    "next": "^16.3.3",
+    "payload": "3.93.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "sharp": "^0.35.5",
+    "tailwind-variants": "4.0.1",
+    "tailwindcss": "^4.3.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.180.0",
+    "postcss": "^8.5.6",
+    "prettier": "^3.9.10",
+    "tsx": "^4.22.4",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "dompurify": "3.4.17"
+  },
+  "engines": {
+    "node": ">=24.22.1 <25"
+  }
+}
