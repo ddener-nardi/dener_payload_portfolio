@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { tv } from "tailwind-variants";
 import type { SiteSettings } from "@/lib/types";
 import { usePortfolioMotion } from "../motion/PortfolioMotion";
@@ -39,8 +40,9 @@ export function SiteHeader({
         aria-label={`${settings.siteName} — início`}
         className="brand-link"
         onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
-          navigate(homeHref);
+          navigate(homeHref, "Início");
         }}
       >
         <Image src={logoURL} alt="" width={52} height={43} unoptimized />
@@ -74,10 +76,10 @@ export function SiteHeader({
               href={href}
               className={navigationItem({ available })}
               onClick={(e) => {
-                if (!e.ctrlKey && !e.metaKey) {
+                if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
                   e.preventDefault();
                   setOpen(false);
-                  navigate(href);
+                  navigate(href, item.label);
                 }
               }}
             >
@@ -101,6 +103,17 @@ export function SiteHeader({
             </button>
           );
         })}
+        <Link
+          href="/blog"
+          className={navigationItem()}
+          onNavigate={(event) => {
+            event.preventDefault();
+            setOpen(false);
+            navigate("/blog", "Blog");
+          }}
+        >
+          Blog
+        </Link>
       </nav>
     </header>
   );

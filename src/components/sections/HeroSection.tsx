@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import gsap from "gsap";
@@ -34,15 +34,12 @@ export function HeroSection({
     (_context, contextSafe) => {
       if (reducedMotion || !root.current) return;
       const name = root.current.querySelector<HTMLElement>("[data-hero-name]");
-      const portrait = root.current.querySelector<HTMLElement>(
-        "[data-hero-portrait]",
-      );
       const copy = gsap.utils.toArray<HTMLElement>(
         "[data-hero-copy]",
         root.current,
       );
       if (!name) return;
-      const pending = [name, ...(portrait ? [portrait] : []), ...copy];
+      const pending = [name, ...copy];
 
       // Prepare while the loader is still covering the page, including later phases.
       gsap.set(pending, { autoAlpha: 0 });
@@ -50,129 +47,6 @@ export function HeroSection({
 
       let cancelled = false;
       let split: SplitText | undefined;
-      let signal: PortraitEffect | undefined;
-      const image = portrait?.querySelector("img");
-      const hoverTarget = portrait?.querySelector<HTMLElement>(
-        "[data-portrait-hover]",
-      );
-      type Ripple = NonNullable<Parameters<PortraitEffect["render"]>[2]>;
-
-      const clearPortraitEffect = () => {
-        portrait?.removeAttribute("data-signal-active");
-        portrait?.style.removeProperty("--portrait-reveal-mask");
-        portrait?.style.removeProperty("--portrait-hover-transform");
-      };
-
-      const drawSignal = (progress: number, ripple?: Ripple) => {
-        if (!signal || !portrait) return false;
-        if (signal.render(progress, performance.now() / 1000, ripple)) {
-          if (!portrait.hasAttribute("data-signal-active")) {
-            portrait.style.removeProperty("--portrait-reveal-mask");
-            portrait.style.removeProperty("--portrait-hover-transform");
-            portrait.setAttribute("data-signal-active", "");
-          }
-          return true;
-        }
-        signal.dispose();
-        signal = undefined;
-        clearPortraitEffect();
-        return false;
-      };
-
-      if (portrait && image && settings.motion?.webglEnabled) {
-        void Promise.all([import("../motion/portraitWater"), image.decode()])
-          .then(([module]) => {
-            if (!cancelled && image.naturalWidth) {
-              signal = module.createPortraitSignal(portrait, image);
-            }
-          })
-          .catch(() => {});
-      }
-
-      const cursor = { x: 0.5, y: 0.5 };
-      const ripple = { ...cursor, strength: 0 };
-      let hovering = false;
-      let frame = 0;
-      let lastFrame = 0;
-
-      const resetHover = () => {
-        cancelAnimationFrame(frame);
-        frame = 0;
-        lastFrame = 0;
-        hovering = false;
-        ripple.strength = 0;
-        if (portrait?.hasAttribute("data-portrait-ready"))
-          clearPortraitEffect();
-      };
-
-      const renderHover = (now: number) => {
-        if (!portrait || document.hidden) {
-          resetHover();
-          return;
-        }
-        const elapsed = lastFrame ? Math.min(now - lastFrame, 48) : 16;
-        lastFrame = now;
-        const follow = 1 - Math.exp(-elapsed / 90);
-        const fade = 1 - Math.exp(-elapsed / (hovering ? 105 : 145));
-        ripple.x += (cursor.x - ripple.x) * follow;
-        ripple.y += (cursor.y - ripple.y) * follow;
-        ripple.strength += (Number(hovering) - ripple.strength) * fade;
-
-        if (!hovering && ripple.strength < 0.012) {
-          resetHover();
-          return;
-        }
-        if (!drawSignal(1, ripple)) {
-          const drift = 4 * ripple.strength;
-          const x = (ripple.x - 0.5) * drift;
-          const y = (0.5 - ripple.y) * drift;
-          portrait.style.setProperty(
-            "--portrait-hover-transform",
-            "translate3d(" +
-              x.toFixed(2) +
-              "px, " +
-              y.toFixed(2) +
-              "px, 0) scale(" +
-              (1 + 0.009 * ripple.strength).toFixed(4) +
-              ")",
-          );
-        }
-        frame = requestAnimationFrame(renderHover);
-      };
-
-      const trackHover = (event: PointerEvent) => {
-        if (!portrait || event.pointerType === "touch" || document.hidden)
-          return;
-        const bounds = portrait.getBoundingClientRect();
-        if (!bounds.width || !bounds.height) return;
-        cursor.x = gsap.utils.clamp(
-          0,
-          1,
-          (event.clientX - bounds.left) / bounds.width,
-        );
-        cursor.y = gsap.utils.clamp(
-          0,
-          1,
-          1 - (event.clientY - bounds.top) / bounds.height,
-        );
-        hovering = true;
-        if (!frame) {
-          ripple.x = cursor.x;
-          ripple.y = cursor.y;
-          frame = requestAnimationFrame(renderHover);
-        }
-      };
-
-      const releaseHover = () => {
-        hovering = false;
-      };
-
-      hoverTarget?.addEventListener("pointerenter", trackHover);
-      hoverTarget?.addEventListener("pointermove", trackHover);
-      hoverTarget?.addEventListener("pointerleave", releaseHover);
-      hoverTarget?.addEventListener("pointercancel", releaseHover);
-      document.addEventListener("visibilitychange", resetHover);
-
       const buildEntrance = () => {
         if (cancelled) return;
         const duration = settings.motion?.entryDuration ?? 1.2;
@@ -193,7 +67,6 @@ export function HeroSection({
           onComplete: () => {
             split?.revert();
             split = undefined;
-            portrait?.setAttribute("data-portrait-ready", "");
             setEntranceComplete(true);
           },
         });
@@ -209,50 +82,19 @@ export function HeroSection({
           0,
         );
 
-        if (portrait) {
-          const progress = { value: 0 };
-          const renderPortrait = () => {
-            if (drawSignal(progress.value)) return;
-            const edge = 101 - progress.value * 104;
-            portrait.style.setProperty(
-              "--portrait-reveal-mask",
-              "linear-gradient(to bottom, transparent " +
-                (edge - 1) +
-                "%, #000 " +
-                edge +
-                "%)",
-            );
-          };
-
-          timeline.set(portrait, { autoAlpha: 1 }, ">+=0.08").to(
-            progress,
-            {
-              value: 1,
-              duration: duration * 0.85,
-              ease: "power1.inOut",
-              onStart: renderPortrait,
-              onUpdate: renderPortrait,
-              onComplete: clearPortraitEffect,
-            },
-            "<",
-          );
-        }
-
         timeline.fromTo(
           copy,
           {
             y: 18,
             autoAlpha: 0,
-            filter: "blur(6px)",
-            willChange: "transform,filter,opacity",
+            willChange: "transform,opacity",
           },
           {
             y: 0,
             autoAlpha: 1,
-            filter: "blur(0px)",
             duration: duration * 0.72,
             stagger,
-            clearProps: "filter,transform,willChange",
+            clearProps: "transform,willChange",
           },
           ">+=0.08",
         );
@@ -267,15 +109,6 @@ export function HeroSection({
       return () => {
         cancelled = true;
         split?.revert();
-        resetHover();
-        signal?.dispose();
-        clearPortraitEffect();
-        portrait?.removeAttribute("data-portrait-ready");
-        hoverTarget?.removeEventListener("pointerenter", trackHover);
-        hoverTarget?.removeEventListener("pointermove", trackHover);
-        hoverTarget?.removeEventListener("pointerleave", releaseHover);
-        hoverTarget?.removeEventListener("pointercancel", releaseHover);
-        document.removeEventListener("visibilitychange", resetHover);
       };
     },
     {
@@ -285,14 +118,154 @@ export function HeroSection({
         reducedMotion,
         settings.motion?.entryDuration,
         settings.motion?.stagger,
-        settings.motion?.webglEnabled,
-        portraitURL,
         block.name,
         variant,
       ],
       revertOnUpdate: true,
     },
   );
+  const webglEnabled = settings.motion?.webglEnabled;
+  useEffect(() => {
+    const section = root.current;
+    if (!section || !ready || reducedMotion || !webglEnabled) return;
+
+    const layers = Array.from(
+      section.querySelectorAll<HTMLElement>("[data-hero-ripple]"),
+    ).flatMap((host) => {
+      const image = host.querySelector("img");
+      return image
+        ? [{ host, image, signal: undefined as PortraitEffect | undefined }]
+        : [];
+    });
+    const cursor = { x: 0, y: 0 };
+    const ripple = { ...cursor, strength: 0 };
+    let frame = 0;
+    let lastFrame = 0;
+    let hovering = false;
+    let prepared = false;
+    let disposed = false;
+
+    const reset = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      lastFrame = 0;
+      hovering = false;
+      ripple.strength = 0;
+      section.style.removeProperty("--hero-depth-x");
+      section.style.removeProperty("--hero-depth-y");
+      section.style.removeProperty("--hero-depth-scale");
+      for (const { host } of layers) host.removeAttribute("data-signal-active");
+    };
+
+    const render = (now: number) => {
+      const elapsed = lastFrame ? Math.min(now - lastFrame, 48) : 16;
+      lastFrame = now;
+      const follow = 1 - Math.exp(-elapsed / 90);
+      ripple.x += (cursor.x - ripple.x) * follow;
+      ripple.y += (cursor.y - ripple.y) * follow;
+      ripple.strength +=
+        (Number(hovering) - ripple.strength) *
+        (1 - Math.exp(-elapsed / (hovering ? 105 : 145)));
+      if (!hovering && ripple.strength < 0.012) {
+        reset();
+        return;
+      }
+
+      const bounds = section.getBoundingClientRect();
+      const samples = layers
+        .filter(({ signal }) => signal)
+        .map((layer) => ({
+          layer,
+          bounds: layer.host.getBoundingClientRect(),
+        }));
+      if (bounds.width && bounds.height) {
+        const x = ((ripple.x - bounds.left) / bounds.width - 0.5) * 12;
+        const y = ((ripple.y - bounds.top) / bounds.height - 0.5) * 8;
+        section.style.setProperty(
+          "--hero-depth-scale",
+          (1 + 0.018 * ripple.strength).toFixed(4),
+        );
+        section.style.setProperty(
+          "--hero-depth-x",
+          (x * ripple.strength).toFixed(2) + "px",
+        );
+        section.style.setProperty(
+          "--hero-depth-y",
+          (y * ripple.strength).toFixed(2) + "px",
+        );
+      }
+      for (const { layer, bounds: box } of samples) {
+        if (!box.width || !box.height) continue;
+        if (
+          layer.signal?.render(1, now / 1000, {
+            x: (ripple.x - box.left) / box.width,
+            y: 1 - (ripple.y - box.top) / box.height,
+            strength: ripple.strength,
+          })
+        ) {
+          layer.host.setAttribute("data-signal-active", "");
+        } else {
+          layer.signal?.dispose();
+          layer.signal = undefined;
+          layer.host.removeAttribute("data-signal-active");
+        }
+      }
+      frame = requestAnimationFrame(render);
+    };
+
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === "touch" || document.hidden) return;
+      cursor.x = event.clientX;
+      cursor.y = event.clientY;
+      hovering = true;
+      if (!prepared) {
+        prepared = true;
+        const module = import("../motion/portraitWater");
+        for (const layer of layers) {
+          void Promise.all([module, layer.image.decode()])
+            .then(([effects]) => {
+              if (disposed || !layer.image.naturalWidth) return;
+              const atmosphere =
+                layer.host.classList.contains("hero-atmosphere");
+              layer.signal = effects.createPortraitSignal(
+                layer.host,
+                layer.image,
+                atmosphere,
+              );
+            })
+            .catch(() => {});
+        }
+      }
+      if (!frame) {
+        ripple.x = cursor.x;
+        ripple.y = cursor.y;
+        frame = requestAnimationFrame(render);
+      }
+    };
+
+    const leave = () => {
+      hovering = false;
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) reset();
+    });
+    observer.observe(section);
+    section.addEventListener("pointermove", move);
+    section.addEventListener("pointerleave", leave);
+    section.addEventListener("pointercancel", leave);
+    document.addEventListener("visibilitychange", reset);
+    return () => {
+      disposed = true;
+      reset();
+      observer.disconnect();
+      for (const { signal } of layers) signal?.dispose();
+      section.removeEventListener("pointermove", move);
+      section.removeEventListener("pointerleave", leave);
+      section.removeEventListener("pointercancel", leave);
+      document.removeEventListener("visibilitychange", reset);
+    };
+  }, [portraitURL, ready, reducedMotion, variant, webglEnabled]);
+
   return (
     <section
       id={block.anchor}
@@ -302,7 +275,17 @@ export function HeroSection({
       data-hero-variant={variant}
       aria-labelledby="hero-name"
     >
-      <div className="hero-atmosphere" aria-hidden="true" />
+      <div className="hero-atmosphere" aria-hidden="true" data-hero-ripple>
+        {variant === "v3" && (
+          <Image
+            src="/hero-v2-filme-verde.webp"
+            alt=""
+            fill
+            sizes="100vw"
+            loading="eager"
+          />
+        )}
+      </div>
       {variant === "v1" &&
         entranceComplete &&
         !reducedMotion &&
@@ -322,19 +305,16 @@ export function HeroSection({
             : block.name}
         </h1>
         {portraitURL && portrait && (
-          <div className="hero-portrait" data-hero-portrait>
+          <div className="hero-portrait" data-hero-ripple>
             <Image
               src={portraitURL}
               alt={portrait.alt}
               width={portrait.width ?? 1086}
               height={portrait.height ?? 1448}
-              preload
+              data-hero-portrait
+              loading="eager"
+              fetchPriority="high"
               sizes="(max-width: 767px) 100vw, 55vw"
-            />
-            <span
-              className="hero-portrait-hover"
-              data-portrait-hover
-              aria-hidden="true"
             />
           </div>
         )}

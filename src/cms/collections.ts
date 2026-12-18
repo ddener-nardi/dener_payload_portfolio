@@ -2,6 +2,7 @@ import path from "node:path";
 import type { CollectionConfig } from "payload";
 import { authenticated, publicRead, published } from "./access";
 import { layoutBlocks } from "./blocks";
+import { invalidateOnChange, invalidateOnDelete } from "./invalidate-content";
 import { image, paragraph, text } from "./fields";
 
 export const Users: CollectionConfig = {
@@ -27,6 +28,10 @@ export const Media: CollectionConfig = {
     delete: authenticated,
   },
   admin: { group: "Conteúdo" },
+  hooks: {
+    afterChange: [invalidateOnChange],
+    afterDelete: [invalidateOnDelete],
+  },
   upload: {
     staticDir: path.resolve(process.cwd(), "media"),
     mimeTypes: ["image/*"],
@@ -46,6 +51,10 @@ export const Projects: CollectionConfig = {
     create: authenticated,
     update: authenticated,
     delete: authenticated,
+  },
+  hooks: {
+    afterChange: [invalidateOnChange],
+    afterDelete: [invalidateOnDelete],
   },
   versions: { drafts: true },
   fields: [
@@ -83,6 +92,10 @@ export const Pages: CollectionConfig = {
     create: authenticated,
     update: authenticated,
     delete: authenticated,
+  },
+  hooks: {
+    afterChange: [invalidateOnChange],
+    afterDelete: [invalidateOnDelete],
   },
   versions: { drafts: true },
   fields: [

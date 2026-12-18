@@ -1,0 +1,211 @@
+.case-page {
+  min-height: 100svh;
+  background: #faf6eb;
+  color: #1b1a17;
+}
+.case-width {
+  width: min(90%, 1280px);
+  margin-inline: auto;
+}
+.case-page a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 5px;
+}
+.case-index-heading {
+  padding-block: clamp(48px, 9vw, 122px) clamp(42px, 6vw, 86px);
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  align-items: end;
+  gap: 30px;
+}
+.case-index-heading h1,
+.case-heading h1 {
+  font: 400 clamp(76px, 13vw, 190px)/0.88 var(--font-display);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.case-index-heading p,
+.case-summary > p {
+  font-size: clamp(19px, 2vw, 28px);
+  line-height: 1.35;
+  max-width: 30ch;
+}
+.case-index-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: clamp(34px, 7vw, 108px);
+  align-items: center;
+  padding-block: clamp(24px, 4vw, 55px);
+  border-top: 1px solid #b9b3a6;
+}
+.case-index-image {
+  display: block;
+  position: relative;
+  aspect-ratio: 4/3;
+  overflow: hidden;
+  background: #d9c7aa;
+}
+.case-index-image img {
+  object-fit: cover;
+  transition: transform 0.55s cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+.case-index-image:hover img {
+  transform: scale(1.035);
+}
+.case-caption,
+.case-breadcrumb,
+.case-summary dt {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #334632;
+}
+.case-index-copy h2 {
+  font: 400 clamp(42px, 6vw, 92px)/1 var(--font-display);
+  margin-block: 16px 20px;
+}
+.case-index-copy p:not(.case-caption),
+.case-story p,
+.case-related-article p {
+  font-size: clamp(17px, 1.4vw, 21px);
+  line-height: 1.55;
+  max-width: 59ch;
+}
+.case-link {
+  display: inline-flex;
+  gap: 15px;
+  align-items: center;
+  margin-top: 25px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid currentColor;
+  font-weight: 500;
+}
+.case-breadcrumb {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 32px;
+}
+.case-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: clamp(30px, 5vw, 70px);
+  align-items: end;
+  margin-block: clamp(40px, 7vw, 100px) 46px;
+}
+.case-heading h1 {
+  font-size: clamp(72px, 11vw, 162px);
+  margin-top: 20px;
+}
+.case-summary dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 24px;
+  row-gap: 8px;
+  margin-top: 25px;
+  align-items: baseline;
+  font-size: 15px;
+}
+.case-hero-image {
+  position: relative;
+  aspect-ratio: 2.1;
+  max-height: 75svh;
+  margin-bottom: clamp(60px, 9vw, 120px);
+  background: #d9c7aa;
+}
+.case-hero-image img {
+  object-fit: cover;
+}
+.case-hero-image figcaption {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  font-size: 12px;
+  color: #334632;
+  max-width: 70ch;
+  text-align: right;
+}
+.case-story section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 40px;
+  padding-block: clamp(32px, 5vw, 68px);
+  border-top: 1px solid #b9b3a6;
+}
+.case-story h2,
+.case-related-article h2,
+.case-more h2 {
+  font: 400 clamp(35px, 4.5vw, 64px)/1.05 var(--font-display);
+  overflow-wrap: anywhere;
+}
+.case-story p + p {
+  margin-top: 16px;
+}
+.case-related-article {
+  padding: clamp(28px, 5vw, 65px);
+  background: #e8e5d8;
+  margin: 48px 0 72px;
+}
+.case-related-article a {
+  display: inline-block;
+  font-size: clamp(21px, 3vw, 36px);
+  margin: 16px 0 10px;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.case-more {
+  margin-top: 60px;
+}
+.case-more ul {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  border-bottom: 1px solid #b9b3a6;
+}
+.case-more li a {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 22px;
+  border-top: 1px solid #b9b3a6;
+  font-size: clamp(23px, 3vw, 42px);
+  font-family: var(--font-display);
+}
+.case-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  padding-block: 40px 55px;
+  margin-top: 50px;
+  border-top: 1px solid #b9b3a6;
+}
+@media (max-width: 767px) {
+  .case-index-heading,
+  .case-index-item,
+  .case-heading,
+  .case-story section {
+    grid-template-columns: 1fr;
+    gap: 25px;
+  }
+  .case-index-heading {
+    padding-top: 50px;
+  }
+  .case-index-item {
+    padding-block: 28px 42px;
+  }
+  .case-heading {
+    margin-block: 38px 34px;
+  }
+  .case-heading h1 {
+    font-size: clamp(58px, 17vw, 110px);
+  }
+  .case-hero-image {
+    aspect-ratio: 1.1;
+  }
+  .case-story section {
+    gap: 18px;
+  }
+  .case-footer {
+    font-size: 14px;
+  }
+}

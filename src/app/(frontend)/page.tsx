@@ -1,6 +1,16 @@
 import type { CSSProperties } from "react";
 import { getPortfolio } from "@/lib/content";
 import { resolveMedia, mediaURL } from "@/lib/types";
+import {
+  homeSEO,
+  pageMetadata,
+  absoluteURL,
+  personSchema,
+  websiteSchema,
+  personID,
+  websiteID,
+} from "@/lib/seo";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { PortfolioMotion } from "@/components/motion/PortfolioMotion";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import {
@@ -11,13 +21,12 @@ import {
 export const dynamic = "force-dynamic";
 export async function generateMetadata() {
   const { page } = await getPortfolio();
-  return {
-    title: page.seo?.title || page.title,
-    description: page.seo?.description,
-  };
+  return pageMetadata({ ...homeSEO(page.seo), path: "/" });
 }
 export default async function Home({ searchParams }: PageProps<"/">) {
-  const heroVariant = (await searchParams).hero === "v1" ? "v1" : "v3";
+  const requested = (await searchParams).hero;
+  const heroVariant =
+    requested === "v1" || requested === "v3" ? requested : "v4";
   const { page, settings } = await getPortfolio();
   const hero = page.layout?.find((b) => b.blockType === "hero");
   const portrait =
@@ -40,16 +49,42 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       "Cadastre a marca e o retrato no Payload antes de abrir a página.",
     );
   return (
-    <div style={theme} className="portfolio-root">
+    <div style={theme} className="portfolio-root" data-hero={heroVariant}>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              ...personSchema,
+              ...(portraitURL ? { image: absoluteURL(portraitURL) } : {}),
+            },
+            websiteSchema,
+            {
+              "@type": "ProfilePage",
+              "@id": absoluteURL("/#profile"),
+              url: absoluteURL("/"),
+              name: homeSEO(page.seo).title,
+              description: homeSEO(page.seo).description,
+              inLanguage: "pt-BR",
+              mainEntity: { "@id": personID },
+              isPartOf: { "@id": websiteID },
+            },
+          ],
+        }}
+      />
       <PortfolioMotion
         settings={settings}
         anchors={anchors}
         logoURL={logoURL}
-        portraitURL={portraitURL}
+        initialCover={heroVariant !== "v4"}
       >
         <SiteHeader
           settings={settings}
-          logoURL={logoURL}
+          logoURL={
+            heroVariant === "v4"
+              ? (mediaURL(resolveMedia(settings.logoDark)) ?? logoURL)
+              : logoURL
+          }
           homeHref={`#${hero?.anchor ?? "inicio"}`}
         />
         <main id="main-content" tabIndex={-1}>

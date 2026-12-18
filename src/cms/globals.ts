@@ -1,6 +1,7 @@
 import type { GlobalConfig } from "payload";
 import { authenticated, publicRead } from "./access";
 import { image, text } from "./fields";
+import { invalidateGlobalOnChange } from "./invalidate-content";
 
 const colors = {
   deep: "#14251B",
@@ -17,6 +18,7 @@ export const SiteSettings: GlobalConfig = {
   slug: "site-settings",
   label: "Identidade e navegação",
   access: { read: publicRead, update: authenticated },
+  hooks: { afterChange: [invalidateGlobalOnChange] },
   admin: { group: "Configurações" },
   fields: [
     text("siteName", "Nome do site"),

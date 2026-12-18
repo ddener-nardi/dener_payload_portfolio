@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
@@ -17,7 +18,7 @@ gsap.registerPlugin(ScrollTrigger);
 type MotionContext = {
   ready: boolean;
   reducedMotion: boolean;
-  navigate: (href: string) => void;
+  navigate: (href: string, label?: string) => void;
   jumpTo: (top: number, smooth?: boolean) => void;
   lockScroll: () => () => void;
   isAvailable: (href: string) => boolean;
@@ -37,14 +38,15 @@ export function PortfolioMotion({
   settings,
   anchors,
   logoURL,
-  portraitURL,
+  initialCover = true,
 }: {
   children: React.ReactNode;
   settings: SiteSettings;
   anchors: string[];
   logoURL: string;
-  portraitURL: string;
+  initialCover?: boolean;
 }) {
+  const router = useRouter();
   const [ready, setReady] = useState(!settings.loading?.enabled);
   const [reducedMotion, setReducedMotion] = useState(true);
   const [canContinue, setCanContinue] = useState(false);
@@ -52,6 +54,7 @@ export function PortfolioMotion({
   const [pending, setPending] = useState(false);
   const loading = useRef<HTMLDivElement>(null);
   const cover = useRef<HTMLDivElement>(null);
+  const coverLabel = useRef<HTMLSpanElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const activeTimeline = useRef<gsap.core.Timeline | null>(null);
   const busy = useRef(false);
@@ -79,11 +82,14 @@ export function PortfolioMotion({
 
   useEffect(() => {
     if (!ready || reducedMotion) return;
-    const instance = new Lenis({ autoRaf: true, allowNestedScroll: true });
+    const instance = new Lenis({ allowNestedScroll: true, lerp: 0.14 });
+    const updateScroll = () => instance.raf(performance.now());
     lenis.current = instance;
     if (scrollLocks.current > 0) instance.stop();
     instance.on("scroll", ScrollTrigger.update);
+    gsap.ticker.add(updateScroll, false, true);
     return () => {
+      gsap.ticker.remove(updateScroll);
       instance.destroy();
       lenis.current = null;
     };
@@ -138,7 +144,7 @@ export function PortfolioMotion({
     }
     gsap.to(loading.current, {
       yPercent: -100,
-      duration: 0.75,
+      duration: 0.45,
       ease: "power3.inOut",
       onComplete: () => setReady(true),
     });
@@ -148,26 +154,29 @@ export function PortfolioMotion({
     if (ready) return;
     let disposed = false;
     const startedAt = performance.now();
-    if (content.current) content.current.inert = true;
-    const timeout = setTimeout(() => !disposed && setCanContinue(true), 8000);
+    if (content.current && initialCover) content.current.inert = true;
+    const timeout = setTimeout(() => {
+      if (!disposed) setCanContinue(true);
+    }, 2500);
     let completed = 0;
     const complete = () => {
       completed++;
-      if (!disposed) setProgress(Math.round((completed / 3) * 100));
+      if (!disposed) setProgress(Math.round((completed / 2) * 100));
     };
-    const loadImage = (src: string) =>
-      new Promise<void>((resolve) => {
-        const img = new window.Image();
-        img.onload = () => resolve();
-        img.onerror = () => resolve();
-        img.src = src;
-        if (img.complete) resolve();
-      });
-    const tasks = [
-      document.fonts.ready,
-      loadImage(portraitURL),
-      loadImage(logoURL),
-    ].map((task) => Promise.resolve(task).finally(complete));
+    // Wait for the responsive image already selected by Next Image. Creating
+    // a second Image with the CMS URL downloads the full PNG unnecessarily.
+    const portrait = content.current?.querySelector<HTMLImageElement>(
+      "[data-hero-portrait]",
+    );
+    const waitForPortrait =
+      portrait?.decode().catch(() => {}) ?? Promise.resolve();
+    const tasks = [document.fonts.ready, waitForPortrait].map((task) =>
+      Promise.resolve(task).finally(complete),
+    );
+    const maximumTimer = setTimeout(
+      () => !disposed && finishLoading(),
+      Math.max(3000, (settings.loading?.minDuration ?? 0.6) * 1000),
+    );
     let minimumTimer: ReturnType<typeof setTimeout> | undefined;
     Promise.allSettled(tasks).then(() => {
       if (disposed) return;
@@ -181,59 +190,106 @@ export function PortfolioMotion({
     return () => {
       disposed = true;
       clearTimeout(timeout);
+      clearTimeout(maximumTimer);
       clearTimeout(minimumTimer);
       if (content.current) content.current.inert = false;
       if (loading.current) gsap.killTweensOf(loading.current);
+      entered.current = false;
     };
-  }, [
-    ready,
-    portraitURL,
-    logoURL,
-    settings.loading?.minDuration,
-    finishLoading,
-  ]);
+  }, [ready, settings.loading?.minDuration, finishLoading, initialCover]);
 
   const navigate = useCallback(
-    (href: string) => {
+    (href: string, label?: string) => {
       const id = anchorFromHref(href);
       const target = id ? document.getElementById(id) : null;
-      if (!target || busy.current) return;
-      const goToTarget = () =>
-        jumpTo(
-          clampScroll(
-            target.getBoundingClientRect().top + window.scrollY,
-            document.documentElement.scrollHeight,
-            window.innerHeight,
-          ),
-        );
-      const arrived = () => {
-        history.pushState(null, "", href);
-        target.focus({ preventScroll: true });
-        busy.current = false;
+      const isBlog = href === "/blog";
+      if ((!target && !isBlog) || busy.current) return;
+
+      const goToTarget = () => {
+        if (isBlog) {
+          router.push(href);
+        } else if (target) {
+          jumpTo(
+            clampScroll(
+              target.getBoundingClientRect().top + window.scrollY,
+              document.documentElement.scrollHeight,
+              window.innerHeight,
+            ),
+          );
+        }
       };
-      if (reducedMotion) {
+      const arrived = () => {
+        if (target) {
+          if (window.location.hash !== href) history.pushState(null, "", href);
+          target.focus({ preventScroll: true });
+        }
+        busy.current = false;
+        activeTimeline.current = null;
+      };
+
+      const curtain = cover.current;
+      const heading = coverLabel.current;
+      if (reducedMotion || !curtain || !heading) {
         goToTarget();
         arrived();
         return;
       }
+
+      const sectionName = settings.navigation?.find(
+        (item) => item.target.replace(/^#/, "") === id,
+      )?.label;
+      heading.textContent =
+        label ||
+        sectionName ||
+        target?.querySelector("h1, h2")?.textContent?.trim() ||
+        id ||
+        "Blog";
       busy.current = true;
-      const duration = settings.motion?.navigationDuration ?? 0.5;
+      const duration = Math.max(
+        0.22,
+        settings.motion?.navigationDuration ?? 0.5,
+      );
       const timeline = gsap.timeline({
-        onComplete: arrived,
+        onComplete: () => {
+          delete curtain.dataset.active;
+          arrived();
+        },
         onInterrupt: () => {
           busy.current = false;
-          gsap.set(cover.current, { yPercent: 100 });
+          delete curtain.dataset.active;
+          gsap.set(curtain, { yPercent: 100, autoAlpha: 0 });
         },
       });
+      curtain.dataset.active = "true";
       activeTimeline.current = timeline;
       timeline
-        .set(cover.current, { yPercent: 100, visibility: "visible" })
-        .to(cover.current, { yPercent: 0, duration, ease: "power3.inOut" })
-        .call(goToTarget)
-        .to(cover.current, { yPercent: -100, duration, ease: "power3.inOut" })
-        .set(cover.current, { visibility: "hidden" });
+        .set(curtain, { y: 0, yPercent: 100, autoAlpha: 1 })
+        .set(heading, { yPercent: 110 })
+        .to(curtain, { yPercent: 0, duration, ease: "power3.inOut" })
+        .to(
+          heading,
+          { yPercent: 0, duration: 0.36, ease: "power3.out" },
+          duration * 0.55,
+        )
+        .call(goToTarget, [], Math.max(duration, duration * 0.55 + 0.3))
+        .to(
+          curtain,
+          {
+            yPercent: -100,
+            duration,
+            ease: "power3.inOut",
+          },
+          ">+=0.06",
+        )
+        .set(curtain, { autoAlpha: 0 });
     },
-    [jumpTo, reducedMotion, settings.motion?.navigationDuration],
+    [
+      jumpTo,
+      reducedMotion,
+      router,
+      settings.motion?.navigationDuration,
+      settings.navigation,
+    ],
   );
 
   useEffect(() => {
@@ -269,15 +325,21 @@ export function PortfolioMotion({
       <div ref={content}>{children}</div>
       {!ready && (
         <div
-          className="site-loader"
+          className={
+            initialCover ? "site-loader" : "site-loader site-loader--progress"
+          }
           ref={loading}
           role="status"
           aria-live="polite"
           aria-label={settings.loading?.label ?? "Carregando"}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={logoURL} width={72} height={60} alt="" />
-          <p>{settings.loading?.label}</p>
+          {initialCover && (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={logoURL} width={72} height={60} alt="" />
+              <p>{settings.loading?.label}</p>
+            </>
+          )}
           <div className="loader-track">
             <span style={{ width: `${progress}%` }} />
           </div>
@@ -288,7 +350,11 @@ export function PortfolioMotion({
           )}
         </div>
       )}
-      <div ref={cover} className="navigation-cover" aria-hidden="true" />
+      <div ref={cover} className="navigation-cover" aria-hidden="true">
+        <div className="navigation-cover-mask">
+          <span ref={coverLabel} />
+        </div>
+      </div>
       <p role="status" className={pending ? "validation-notice" : "sr-only"}>
         {pending
           ? "Esta seção será implementada após a validação da hero."

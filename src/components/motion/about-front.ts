@@ -46,11 +46,11 @@ export function createAboutFront(host: HTMLElement, cream: string) {
       void main() {
         float p = uProgress;
         // The front clears both edges even at maximum noise displacement.
-        float front = mix(-0.43, 1.44, pow(p, 1.25));
+        float front = mix(-0.13, 1.13, p);
         float shape = noise(vec2(vUv.x * 4.7 + 2.0, p * 2.1 + vUv.y * 0.8)) - 0.5;
         shape += 0.32 * (noise(vUv * vec2(14.0, 7.0) + vec2(0.0, p * 2.4)) - 0.5);
         shape += 0.11 * (noise(vUv * vec2(31.0, 18.0)) - 0.5);
-        front += shape * 0.36 + 0.085 * sin(vUv.x * 6.283 + 0.6);
+        front += sin(p * 3.14159) * (shape * 0.36 + 0.085 * sin(vUv.x * 6.283 + 0.6));
         float opacity = smoothstep(-0.07, 0.055, vUv.y - front);
         gl_FragColor = vec4(uCream, opacity);
         #include <colorspace_fragment>
@@ -67,27 +67,35 @@ export function createAboutFront(host: HTMLElement, cream: string) {
   host.append(renderer.domElement);
 
   let failed = false;
-  let width = 0;
-  let height = 0;
   renderer.debug.onShaderError = () => {
     failed = true;
   };
+  const resize = (width: number, height: number) => {
+    if (!width || !height) return;
+    const scale = Math.min(1, 960 / Math.max(width, height));
+    const w = Math.round(width * scale);
+    const h = Math.round(height * scale);
+    if (renderer.domElement.width === w && renderer.domElement.height === h)
+      return;
+    renderer.setSize(w, h, false);
+    // Resizing clears the drawing buffer even when scroll progress is unchanged.
+    if (!failed && !renderer.getContext().isContextLost())
+      renderer.render(scene, camera);
+  };
+  resize(host.clientWidth, host.clientHeight);
+  const observer = new ResizeObserver(([entry]) => {
+    resize(entry.contentRect.width, entry.contentRect.height);
+  });
+  observer.observe(host);
   return {
     render(progress: number) {
       if (failed || renderer.getContext().isContextLost()) return false;
-      const { clientWidth, clientHeight } = host;
-      if (!clientWidth || !clientHeight) return false;
-      if (clientWidth !== width || clientHeight !== height) {
-        width = clientWidth;
-        height = clientHeight;
-        renderer.setPixelRatio(Math.min(1, 960 / Math.max(width, height)));
-        renderer.setSize(width, height, false);
-      }
       uniforms.uProgress.value = progress;
       renderer.render(scene, camera);
       return !failed;
     },
     dispose() {
+      observer.disconnect();
       renderer.domElement.remove();
       geometry.dispose();
       material.dispose();

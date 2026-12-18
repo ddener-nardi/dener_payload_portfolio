@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -8,21 +9,20 @@ import {
   type KeyboardEvent,
 } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { SplitText } from "gsap/SplitText";
 import { tv } from "tailwind-variants";
-import type { SiteSettings } from "@/lib/types";
 import { usePortfolioMotion } from "../motion/PortfolioMotion";
-import type { PortraitWater } from "../motion/portraitWater";
 import { ActionLink } from "../ui/ActionLink";
 import { Arrow } from "../ui/Arrow";
 
-gsap.registerPlugin(useGSAP, SplitText, ScrollTrigger);
+gsap.registerPlugin(useGSAP, ScrollTrigger);
 
 export type ProjectSlide = {
   id: number;
+  slug: string;
   title: string;
   headline: string;
   category: string;
@@ -123,234 +123,110 @@ export function FeaturedProjects({
   eyebrow,
   allProjects,
   slides,
-  motion,
 }: {
   anchor: string;
   eyebrow: string;
   allProjects: { label: string; href: string };
   slides: [ProjectSlide, ...ProjectSlide[]];
-  motion: SiteSettings["motion"];
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const stage = useRef<HTMLElement>(null);
   const track = useRef<ScrollTrigger | null>(null);
   const [active, setActive] = useState(0);
-  const seen = useRef(false);
   const panel = useId();
   const label = useId();
   const current = slides[active] ?? slides[0];
   const { ready, reducedMotion, isAvailable, jumpTo } = usePortfolioMotion();
   const animated = ready && !reducedMotion;
-  const scrollDriven = animated && slides.length > 1;
+  const [canPin, setCanPin] = useState(false);
+  const scrollDriven = animated && canPin && slides.length > 1;
+
+  useEffect(() => {
+    const viewport = window.matchMedia(
+      "(min-width: 768px) and (min-height: 550px)",
+    );
+    const update = () => setCanPin(viewport.matches);
+    update();
+    viewport.addEventListener("change", update);
+    return () => viewport.removeEventListener("change", update);
+  }, []);
 
   useGSAP(
     () => {
       const section = root.current;
-      const scene = stage.current;
-      if (!scrollDriven || !section || !scene) return;
-
-      const measureStage = () => {
-        scene.style.setProperty(
-          "--project-stage-height",
-          `${scene.offsetHeight}px`,
+      if (scrollDriven && section) {
+        const scene = section.querySelector<HTMLElement>(".project-stage");
+        const last = slides.length - 1;
+        const covers = section.querySelectorAll(".project-cover img");
+        // Each project is centered on a stop. Keep the cover moving between stops
+        // without leaving two headlines half-visible if scrolling pauses.
+        const movement = gsap.timeline({
+          paused: true,
+          defaults: { ease: "none" },
+        });
+        covers.forEach((cover, index) => {
+          const start = Math.max(0, index - 1);
+          const end = Math.min(last, index + 1);
+          movement.fromTo(
+            cover,
+            { scale: index === 0 ? 1.045 : 1.09 },
+            { scale: index === last ? 1.045 : 1, duration: end - start },
+            start,
+          );
+        });
+        movement.fromTo(
+          ".project-progress",
+          { scaleX: 0 },
+          { scaleX: 1, duration: last },
+          0,
         );
-      };
-      measureStage();
-      const observer = new ResizeObserver(measureStage);
-      observer.observe(scene);
+        let previous = -1;
+        const update = ({ progress }: ScrollTrigger) => {
+          const index = Math.round(progress * last);
+          if (index === previous) return;
+          previous = index;
+          setActive(index);
+        };
+        track.current = ScrollTrigger.create({
+          animation: movement,
+          scrub: true,
+          trigger: section,
+          start: "top top",
+          end: () =>
+            "+=" +
+            Math.max(
+              1,
+              section.offsetHeight -
+                (scene?.offsetHeight ?? window.innerHeight),
+            ),
+          onUpdate: update,
+          onRefresh: update,
+        });
+      }
 
-      const update = ({ progress }: ScrollTrigger) => {
-        setActive(
-          Math.min(slides.length - 1, Math.floor(progress * slides.length)),
-        );
-      };
-      track.current = ScrollTrigger.create({
-        trigger: section,
-        start: "top top",
-        end: () => `+=${section.offsetHeight - scene.offsetHeight}`,
-        onUpdate: update,
-        onRefresh: update,
-      });
+      // Adding or removing the sticky runway moves all following sections.
+      if (!ready) return;
+      const frame = requestAnimationFrame(() => ScrollTrigger.refresh());
       return () => {
-        observer.disconnect();
-        scene.style.removeProperty("--project-stage-height");
+        cancelAnimationFrame(frame);
         track.current = null;
       };
     },
     {
       scope: root,
-      dependencies: [scrollDriven, slides.length],
-      revertOnUpdate: true,
-    },
-  );
-  const webgl = motion?.webglEnabled;
-  const entryDuration = motion?.entryDuration ?? 1.2;
-  const stagger = motion?.stagger ?? 0.12;
-
-  useGSAP(
-    (_context, contextSafe) => {
-      if (!ready || reducedMotion || !root.current) return;
-      const section = root.current;
-      const cover = section.querySelector<HTMLElement>(".project-cover");
-      const image = cover?.querySelector("img");
-      const titles = Array.from(
-        section.querySelectorAll<HTMLElement>("[data-project-title]"),
-      );
-      if (!cover || !image) return;
-
-      let cancelled = false;
-      let timeout: number | undefined;
-      let water: PortraitWater | undefined;
-      let splits: SplitText[] = [];
-      const clearWater = () => {
-        water?.dispose();
-        water = undefined;
-      };
-      const animate = contextSafe!(
-        (factory?: typeof import("../motion/portraitWater")) => {
-          if (cancelled) return;
-          gsap.set([...titles, image], { opacity: 0 });
-          splits = titles.map((title) =>
-            SplitText.create(title, { type: "words,chars", aria: "none" }),
-          );
-          if (factory && image.naturalWidth) {
-            try {
-              water = factory.createPortraitWater(cover, image, {
-                fit: "cover",
-                className: "project-water",
-              });
-            } catch {
-              /* The image still reveals through the CSS fallback. */
-            }
-          }
-
-          const clock = { value: 0 };
-          const duration = gsap.utils.clamp(0.65, 1.4, entryDuration * 0.95);
-          const reveal = () => {
-            if (water?.render(clock.value)) return;
-            clearWater();
-            image.style.opacity = String(Math.min(1, clock.value * 2.8));
-            image.style.clipPath = `inset(${100 * (1 - clock.value)}% 0 0)`;
-          };
-          const restoreImage = () => {
-            clearWater();
-            image.style.removeProperty("opacity");
-            image.style.removeProperty("clip-path");
-          };
-
-          gsap.set(titles, { clearProps: "opacity" });
-          const timeline = gsap.timeline({
-            onComplete: () => splits.forEach((split) => split.revert()),
-          });
-          for (const split of splits) {
-            timeline.fromTo(
-              split.chars,
-              { yPercent: 30, opacity: 0, filter: "blur(9px)" },
-              {
-                yPercent: 0,
-                opacity: 1,
-                filter: "blur(0px)",
-                duration: duration * 0.6,
-                stagger: { amount: Math.min(0.42, stagger * 3.5) },
-                ease: "power3.out",
-              },
-              0,
-            );
-          }
-          timeline.to(
-            clock,
-            {
-              value: 1,
-              duration,
-              ease: "sine.inOut",
-              onUpdate: reveal,
-              onComplete: restoreImage,
-            },
-            0.12,
-          );
-        },
-      );
-
-      const start = () => {
-        seen.current = true;
-        const module = webgl
-          ? import("../motion/portraitWater").catch(() => undefined)
-          : Promise.resolve(undefined);
-        const media = webgl
-          ? image.decode().catch(() => undefined)
-          : Promise.resolve();
-        const prepared = Promise.all([
-          module,
-          media,
-          document.fonts.ready,
-        ]).then(([factory]) => factory);
-        const deadline = new Promise<undefined>((resolve) => {
-          timeout = window.setTimeout(resolve, 500);
-        });
-        void Promise.race([prepared, deadline]).then((factory) => {
-          clearTimeout(timeout);
-          animate(factory);
-        });
-      };
-
-      let observer: IntersectionObserver | undefined;
-      const bounds = section.getBoundingClientRect();
-      if (
-        seen.current ||
-        !window.IntersectionObserver ||
-        (bounds.bottom > 0 && bounds.top < window.innerHeight * 0.82)
-      )
-        start();
-      else {
-        observer = new IntersectionObserver(
-          ([entry]) => {
-            if (!entry?.isIntersecting || cancelled) return;
-            observer?.disconnect();
-            start();
-          },
-          { rootMargin: "0px 0px -18% 0px" },
-        );
-        observer.observe(section);
-      }
-      return () => {
-        cancelled = true;
-        observer?.disconnect();
-        clearTimeout(timeout);
-        splits.forEach((split) => split.revert());
-        clearWater();
-        image.style.removeProperty("opacity");
-        image.style.removeProperty("clip-path");
-      };
-    },
-    {
-      scope: root,
-      dependencies: [
-        current.id,
-        current.cover,
-        current.headline,
-        ready,
-        reducedMotion,
-        webgl,
-        entryDuration,
-        stagger,
-      ],
+      dependencies: [ready, scrollDriven, slides.length],
       revertOnUpdate: true,
     },
   );
 
-  const headline = current.headline || current.title;
-  const lines = headline
-    .split(/\r?\n/)
-    .map((line, i) => <span key={i}>{line}</span>);
   const destination =
-    allProjects.href !== `#${anchor}` && isAvailable(allProjects.href);
+    allProjects.href !== "#" + anchor && isAvailable(allProjects.href)
+      ? allProjects.href
+      : "/projetos";
   const select = (index: number) => {
-    seen.current = true;
     setActive(index);
     const trigger = track.current;
     if (trigger && index !== active) {
-      // Land inside the chosen segment, so the next scroll starts from this project.
-      const progress = (index + 0.5) / slides.length;
+      const progress = index / (slides.length - 1);
       jumpTo(trigger.start + (trigger.end - trigger.start) * progress);
     }
   };
@@ -362,16 +238,16 @@ export function FeaturedProjects({
       tabIndex={-1}
       className="featured-projects"
       data-scroll-driven={scrollDriven || undefined}
+      data-animated={animated || undefined}
       style={
         {
           "--project-scroll-distance": scrollDriven
-            ? `${55 * slides.length}dvh`
+            ? `${32 * (slides.length - 1)}svh`
             : undefined,
         } as CSSProperties
       }
     >
       <section
-        ref={stage}
         className="project-stage"
         aria-labelledby={label}
         aria-roledescription="carrossel"
@@ -400,76 +276,91 @@ export function FeaturedProjects({
           {current.title}, projeto {active + 1} de {slides.length}
         </p>
         <div id={panel} className="project-panel">
-          <article key={current.id} className="project-slide">
-            <div className="project-cover">
-              <Image
-                src={current.cover}
-                alt={current.alt}
-                fill
-                loading="eager"
-                sizes="(max-width: 767px) 90vw, (max-width: 1600px) 48vw, 690px"
-              />
-            </div>
-            <h2
-              className="project-headline"
-              data-project-title
-              aria-label={headline.replace(/\s+/g, " ")}
-            >
-              {lines}
-            </h2>
-            <div className="project-title-overlay" aria-hidden="true">
-              <div className="project-headline" data-project-title>
-                {lines}
-              </div>
-            </div>
-            <div className="project-info">
-              <p className="project-category">{current.category}</p>
-              {current.services.length > 0 && (
-                <ul>
-                  {current.services.map((service, i) => (
-                    <li key={i}>{service}</li>
-                  ))}
-                </ul>
-              )}
-              {(current.conceptual || current.year) && (
-                <p className="project-note">
-                  {current.conceptual && (
-                    <>
-                      Projeto conceitual
-                      <br />
-                    </>
+          {slides.map((slide, index) => {
+            const selected = index === active;
+            const headline = slide.headline || slide.title;
+            const lines = headline
+              .split(/\r?\n/)
+              .map((line, i) => <span key={i}>{line}</span>);
+
+            return (
+              <article
+                key={slide.id}
+                className="project-slide"
+                data-active={selected || undefined}
+                inert={!selected}
+                aria-hidden={selected ? undefined : true}
+              >
+                <div className="project-cover">
+                  <Image
+                    src={slide.cover}
+                    alt={slide.alt}
+                    fill
+                    loading={
+                      index === 0 || selected || scrollDriven ? "eager" : "lazy"
+                    }
+                    sizes="(max-width: 767px) 90vw, (max-width: 1600px) 43vw, 690px"
+                  />
+                </div>
+                <h2
+                  className="project-headline"
+                  data-project-title
+                  aria-label={headline.replace(/\s+/g, " ")}
+                >
+                  {lines}
+                </h2>
+                <div className="project-title-overlay" aria-hidden="true">
+                  <div className="project-headline" data-project-title>
+                    {lines}
+                  </div>
+                </div>
+                <div className="project-info">
+                  <p className="project-category">{slide.category}</p>
+                  {slide.services.length > 0 && (
+                    <ul>
+                      {slide.services.map((service, i) => (
+                        <li key={i}>{service}</li>
+                      ))}
+                    </ul>
                   )}
-                  {current.year}
-                </p>
-              )}
-            </div>
-            <div className="project-caption" aria-hidden="true">
-              <span>
-                {number(active)} / {number(slides.length - 1)}
-              </span>
-              <span>{current.title}</span>
-            </div>
-          </article>
+                  {(slide.conceptual || slide.year) && (
+                    <p className="project-note">
+                      {slide.conceptual && (
+                        <>
+                          Projeto conceitual
+                          <br />
+                        </>
+                      )}
+                      {slide.year}
+                    </p>
+                  )}
+                  <Link
+                    className="project-case-link"
+                    href={"/projetos/" + encodeURIComponent(slide.slug)}
+                  >
+                    Ver projeto <Arrow diagonal className="h-3 w-3" />
+                  </Link>
+                </div>
+                <div className="project-caption" aria-hidden="true">
+                  <span>
+                    {number(index)} / {number(slides.length - 1)}
+                  </span>
+                  <span>{slide.title}</span>
+                </div>
+              </article>
+            );
+          })}
         </div>
+        {scrollDriven && (
+          <span aria-hidden="true" className="project-progress" />
+        )}
         <div className="project-all">
-          {destination ? (
-            <ActionLink
-              href={allProjects.href}
-              className="project-all-link !text-deep"
-            >
-              {allProjects.label}
-            </ActionLink>
-          ) : (
-            <button
-              type="button"
-              disabled
-              className="project-all-link"
-              title="Destino ainda não definido"
-            >
-              {allProjects.label}
-              <Arrow diagonal className="h-3 w-3" />
-            </button>
-          )}
+          <ActionLink
+            href={destination}
+            className="project-all-link !text-deep"
+          >
+            {allProjects.label}
+          </ActionLink>
         </div>
       </section>
     </div>

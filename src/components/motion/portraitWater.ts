@@ -71,17 +71,25 @@ export function createPortraitWater(
 export function createPortraitSignal(
   host: HTMLElement,
   image: HTMLImageElement,
+  atmosphere = false,
 ): PortraitWater | undefined {
   return createPortraitEffect(host, image, {
     signal: true,
-    className: "hero-portrait-signal",
+    className: "hero-ripple-canvas",
+    fit: atmosphere ? "cover" : "contain",
+    positionY: atmosphere ? 0.41 : 0.5,
   });
 }
 
 function createPortraitEffect(
   host: HTMLElement,
   image: HTMLImageElement,
-  options: { fit?: "contain" | "cover"; className?: string; signal?: boolean },
+  options: {
+    fit?: "contain" | "cover";
+    className?: string;
+    signal?: boolean;
+    positionY?: number;
+  },
 ): PortraitWater | undefined {
   // A responsive <img> can report density-corrected dimensions that differ
   // from the decoded pixels. Upload a bounded bitmap with explicit dimensions.
@@ -123,6 +131,7 @@ function createPortraitEffect(
     uPortrait: { value: texture },
     uFit: { value: new THREE.Vector2(1, 1) },
     uProgress: { value: 0 },
+    uPositionY: { value: options.positionY ?? 0.5 },
     uRipple: { value: new THREE.Vector3(0.5, 0.5, 0) },
     uTime: { value: 0 },
     uSize: { value: new THREE.Vector2(1, 1) },
@@ -207,9 +216,9 @@ function createPortraitEffect(
     },
   };
 
-  // Compile and upload the texture before the portrait's turn on the timeline.
+  // Compile and upload the texture before showing the canvas.
   const gl = renderer.getContext();
-  if (!water.render(0) || gl.getError() !== gl.NO_ERROR) {
+  if (!water.render(options.signal ? 1 : 0) || gl.getError() !== gl.NO_ERROR) {
     water.dispose();
     return;
   }

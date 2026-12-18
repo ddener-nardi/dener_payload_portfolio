@@ -6,6 +6,7 @@ import {
   type SiteSettings,
 } from "@/lib/types";
 import { FeaturedProjects, type ProjectSlide } from "./FeaturedProjects";
+import { EditorialHero } from "./EditorialHero";
 import { HeroSection, type HeroVariant } from "./HeroSection";
 import {
   AboutSection,
@@ -37,6 +38,7 @@ function slidesFor(block: ProjectsBlock): ProjectSlide[] {
     return [
       {
         id: project.id,
+        slug: project.slug,
         title: project.title,
         headline: project.headline,
         category: project.category,
@@ -97,7 +99,7 @@ export function SectionRenderer({
 }: {
   page: PortfolioPage;
   settings: SiteSettings;
-  heroVariant?: HeroVariant;
+  heroVariant?: HeroVariant | "v4";
 }) {
   const layout = normalizeAtlasLayout(page.layout ?? []);
   const projects = layout.flatMap((block) =>
@@ -121,7 +123,9 @@ export function SectionRenderer({
     typeof gallery === "object" ? atlasImage(gallery.cover) : undefined;
   return layout.map((block, index) => {
     const key = block.id ?? index;
-    if (block.blockType === "hero")
+    if (block.blockType === "hero") {
+      if (heroVariant === "v4")
+        return <EditorialHero key={key} block={block} settings={settings} />;
       return (
         <HeroSection
           key={key}
@@ -130,6 +134,7 @@ export function SectionRenderer({
           variant={heroVariant}
         />
       );
+    }
     if (block.blockType === "featuredProjects") {
       const [first, ...rest] = slidesFor(block);
       return first ? (
@@ -139,7 +144,6 @@ export function SectionRenderer({
           eyebrow={block.eyebrow}
           allProjects={block.allProjects}
           slides={[first, ...rest]}
-          motion={settings.motion}
         />
       ) : null;
     }

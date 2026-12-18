@@ -1,6 +1,6 @@
 .approach-section,
 .takeover-track {
-  --approach-run: 260dvh;
+  --approach-run: 190svh;
 }
 
 .approach-section {
@@ -21,11 +21,16 @@
 }
 
 .approach-section[data-motion] .approach-scene {
-  background: color-mix(
-    in srgb,
-    var(--approach-background) calc(var(--approach-cream, 0) * 100%),
-    var(--color-jacket)
-  );
+  isolation: isolate;
+  background: var(--color-jacket);
+}
+.approach-section[data-motion] .approach-scene::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--approach-background);
+  opacity: var(--approach-cream, 0);
 }
 
 .approach-section[data-motion]:not([data-managed]) {
@@ -113,13 +118,8 @@
   visibility: hidden;
 }
 
-.approach-section[data-motion] .approach-copy {
-  opacity: var(--approach-copy, 0);
-  translate: var(--approach-copy-x, 0px) var(--approach-copy-y, 0px);
-}
-
-.approach-section[data-motion] .approach-stack {
-  opacity: var(--approach-stack, 0);
+.approach-section[data-motion] :is(.approach-copy, .approach-stack) {
+  opacity: 0;
 }
 
 .approach-eyebrow,
@@ -193,6 +193,7 @@
   overflow: clip;
   pointer-events: none;
   background: #101716;
+  transform-origin: 0 0;
   opacity: max(var(--approach-prelude, 0), var(--approach-intro, 0));
 }
 
@@ -209,9 +210,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  filter: blur(var(--approach-blur, 38px));
-  transform: scale(calc(1 + (1 - var(--approach-intro, 0)) * 0.08));
+  object-fit: fill;
 }
 
 .approach-film-tint {
@@ -229,6 +228,7 @@
   text-align: center;
   text-shadow: 0 1px 8px #000;
   opacity: 0;
+  transition: opacity 180ms ease-out;
 }
 
 .approach-scroll-cue::after {
@@ -310,6 +310,15 @@
     color-mix(in srgb, var(--color-deep) 32%, transparent);
 }
 
+.contact-direct {
+  justify-content: space-between;
+  gap: 24px;
+  font-size: clamp(16px, 1.4vw, 22px);
+}
+.contact-direct:hover span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .contact-email input {
   width: 100%;
   min-width: 0;

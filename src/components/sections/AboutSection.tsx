@@ -192,45 +192,57 @@ export function AboutSection({
       const frontEnd = filmStart.current;
       let lead = 0;
       let chapterRun = 0;
-      let frame = 0;
       const measure = () => {
-        lead = Math.max(0, atlasScene.offsetHeight - window.innerHeight);
-        chapterRun = Math.round((chapters.length - 1) * atlasScene.clientWidth);
-        sequence.style.setProperty("--atlas-lead", `${lead}px`);
-        sequence.style.setProperty("--atlas-run", `${chapterRun}px`);
+        const height = window.innerHeight;
+        lead = Math.max(0, atlasScene.offsetHeight - height);
+        const stride = Math.min(atlasScene.clientWidth, height * 1.08);
+        chapterRun = Math.round((chapters.length - 1) * stride);
+        sequence.style.setProperty("--atlas-lead", lead + "px");
+        sequence.style.setProperty("--atlas-run", chapterRun + "px");
       };
       measure();
-      const refreshLayout = () => {
-        cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() => {
-          measure();
-          ScrollTrigger.refresh();
-        });
-      };
-      const observer = new ResizeObserver(refreshLayout);
+      ScrollTrigger.addEventListener("refreshInit", measure);
+      // ScrollTrigger already refreshes after a resize. Only schedule an extra
+      // measurement if late content changes the scene's natural height.
+      let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+      const observer = new ResizeObserver(() => {
+        clearTimeout(refreshTimer);
+        if (
+          Math.max(0, atlasScene.offsetHeight - window.innerHeight) !== lead
+        ) {
+          refreshTimer = setTimeout(() => ScrollTrigger.refresh(), 230);
+        }
+      });
       observer.observe(atlasScene);
-      window.addEventListener("resize", refreshLayout);
-      const paintChapter = ({ progress }: ScrollTrigger) => {
-        const position = progress * (chapters.length - 1);
-        atlasScene.style.setProperty("--chapter-position", String(position));
-        setActive(Math.round(position));
-      };
-      if (chapters.length > 1) {
-        const chapterScroll = ScrollTrigger.create({
-          trigger: sequence,
-          start: () => `top top-=${lead}`,
-          end: () => `+=${chapterRun}`,
-          onUpdate: paintChapter,
-          onRefresh: paintChapter,
+      const panorama = atlasScene.querySelector<HTMLElement>(".atlas-panorama");
+      if (chapters.length > 1 && panorama) {
+        const last = chapters.length - 1;
+        let previous = -1;
+        const syncChapter = ({ progress }: ScrollTrigger) => {
+          const index = Math.round(progress * last);
+          if (index !== previous) {
+            previous = index;
+            setActive(index);
+          }
+        };
+        gsap.to(panorama, {
+          xPercent: -100 * last,
+          ease: "none",
+          scrollTrigger: {
+            trigger: sequence,
+            start: () => "top top-=" + lead,
+            end: () => "+=" + chapterRun,
+            scrub: true,
+            onUpdate: syncChapter,
+            onRefresh: syncChapter,
+          },
         });
-        paintChapter(chapterScroll);
       }
 
       let disposed = false;
       let last = 0;
-      let factory: typeof createAboutFront | undefined;
       let shader: ReturnType<typeof createAboutFront>;
-      let shaderFailed = !webgl;
+      let nearby: IntersectionObserver | undefined;
 
       if (linked && transition && track && scene && shaderHost && frontEnd) {
         const stages = transition.stages;
@@ -247,44 +259,53 @@ export function AboutSection({
         );
         const paint = (p: number) => {
           last = p;
-          const exit = range(p, 0, exitEnd);
-          const reveal = range(p, entryStart, 1);
+          // Overlap the wash with the last chapter, so the canvas never
+          // stops on a blank page between the CMS milestones.
+          const exit =
+            0.35 * range(p, 0, exitEnd) + 0.65 * range(p, exitEnd, accelerate);
           const green =
+            0.32 * range(p, 0, pauseEnd) +
             0.24 * range(p, pauseEnd, accelerate) +
-            0.76 * range(p, accelerate, greenEnd);
+            0.44 * range(p, accelerate, greenEnd);
+          const reveal =
+            0.55 * range(p, accelerate, entryStart) +
+            0.45 * range(p, entryStart, 1);
           const mixing = green > 0 && green < 1;
-          atlasScene.style.setProperty("--atlas-alpha", String(1 - exit));
-          atlasScene.inert = exit >= 1;
-          scene.toggleAttribute("data-entered", exit >= 1);
+          const exited = exit >= 1;
+          if (atlasScene.inert !== exited) atlasScene.inert = exited;
+          scene.style.opacity = String(exit);
+          scene.toggleAttribute("data-entered", exit > 0);
           scene.toggleAttribute("data-mixing", mixing);
           scene.toggleAttribute("data-green", green >= 1);
-          scene.toggleAttribute("data-reveal", reveal > 0);
+          scene.toggleAttribute("data-reveal", green >= 1 && reveal > 0);
           scene.style.setProperty("--approach-prelude", String(reveal * 0.45));
-          scene.style.setProperty(
-            "--takeover-front-y",
-            `${-127 * Math.pow(green, 1.25)}%`,
-          );
-          if (mixing && factory && !shader && !shaderFailed) {
-            shader = factory(shaderHost, cream);
-            shaderFailed = !shader;
-          }
           const rendered = mixing && !!shader?.render(green);
           scene.toggleAttribute("data-shader", rendered);
-          if (shader && !rendered) {
-            shader.dispose();
-            shader = undefined;
-            if (mixing) shaderFailed = true;
+          if (mixing && !rendered) {
+            shaderHost.style.setProperty(
+              "--takeover-front-y",
+              -100 * green + "%",
+            );
           }
         };
-        if (webgl)
-          void import("../motion/about-front")
-            .then((module) => {
-              if (!disposed) {
-                factory = module.createAboutFront;
-                paint(last);
-              }
-            })
-            .catch(() => {});
+        if (webgl) {
+          // Compile once as the transition approaches and reuse on reverse.
+          nearby = new IntersectionObserver(
+            ([entry]) => {
+              if (!entry.isIntersecting) return;
+              nearby?.disconnect();
+              void import("../motion/about-front")
+                .then(({ createAboutFront }) => {
+                  if (disposed) return;
+                  shader = createAboutFront(shaderHost, cream);
+                  paint(last);
+                })
+                .catch(() => {});
+            },
+            { rootMargin: "100% 0px" },
+          );
+          nearby.observe(track);
+        }
         const takeover = ScrollTrigger.create({
           trigger: track,
           start: "top top",
@@ -298,16 +319,19 @@ export function AboutSection({
 
       return () => {
         disposed = true;
-        cancelAnimationFrame(frame);
+        clearTimeout(refreshTimer);
+        ScrollTrigger.removeEventListener("refreshInit", measure);
         observer.disconnect();
-        window.removeEventListener("resize", refreshLayout);
+        nearby?.disconnect();
+        sequence.style.removeProperty("--atlas-lead");
+        sequence.style.removeProperty("--atlas-run");
+        scene?.style.removeProperty("opacity");
+        shaderHost?.style.removeProperty("--takeover-front-y");
         shader?.dispose();
         atlasScene.inert = false;
         scene?.style.removeProperty("--approach-prelude");
         for (const flag of ["entered", "mixing", "green", "reveal", "shader"])
           scene?.removeAttribute(`data-${flag}`);
-        for (const property of ["--atlas-alpha", "--chapter-position"])
-          atlasScene.style.removeProperty(property);
       };
     },
     {
@@ -339,7 +363,7 @@ export function AboutSection({
       style={
         linked
           ? ({
-              "--takeover-run": `${100 * gsap.utils.clamp(1, 8, transition?.scrollScreens ?? 3)}dvh`,
+              "--takeover-run": `${100 * gsap.utils.clamp(1, 8, transition?.scrollScreens ?? 3)}svh`,
             } as CSSProperties)
           : undefined
       }
@@ -506,6 +530,7 @@ export function AboutSection({
           <div
             id={approachAnchor}
             className="takeover-destination"
+            role="region"
             tabIndex={-1}
             aria-labelledby={
               approachAnchor ? `${approachAnchor}-title` : undefined

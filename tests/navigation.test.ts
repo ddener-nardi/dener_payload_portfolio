@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { anchorFromHref, clampScroll } from "../src/lib/navigation";
+import {
+  anchorFromHref,
+  clampScroll,
+  isLinkDestination,
+} from "../src/lib/navigation";
 import { authenticated, published } from "../src/cms/access";
 test("links externos não são tratados como navegação interna", () => {
   assert.equal(anchorFromHref("#sobre"), "sobre");
@@ -22,4 +26,24 @@ test("conteúdo em rascunho não fica público e escrita exige autenticação", 
   assert.equal(published(logged), true);
   assert.equal(authenticated(anonymous), false);
   assert.equal(authenticated(logged), true);
+});
+
+test("links editoriais aceitam rotas locais e bloqueiam protocolos não permitidos", () => {
+  for (const link of [
+    "/projetos",
+    "/blog/artigo",
+    "#sobre",
+    "https://example.com",
+    "mailto:contato@example.com",
+  ])
+    assert.equal(isLinkDestination(link), true);
+  for (const link of [
+    "//example.com",
+    "/\\example.com",
+    "javascript:alert(1)",
+    "data:text/html,test",
+    "/nome com espaço",
+    "mailto:",
+  ])
+    assert.equal(isLinkDestination(link), false);
 });

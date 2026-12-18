@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { filmScale, nearestFrame } from "@/lib/film";
 import { usePortfolioMotion } from "../motion/PortfolioMotion";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
@@ -74,7 +75,11 @@ export function ApproachFilm({
       let requested = 0;
       let drawn = -1;
       let isSettled = false;
-      let measureFrame = 0;
+      let disposed = false;
+      let loading = 0;
+      let queuedDraw = 0;
+      let lastSplit = -1;
+      let lastIntro = -1;
       let viewportWidth = 0;
       let viewportHeight = 0;
       let targetX = 0;
@@ -90,7 +95,9 @@ export function ApproachFilm({
         const viewport = panel.getBoundingClientRect();
         const target = slot.getBoundingClientRect();
         viewportWidth = viewport.width;
-        viewportHeight = window.innerHeight;
+        viewportHeight = overlay.offsetHeight;
+        lastSplit = -1;
+        lastIntro = -1;
         targetX = target.left - viewport.left;
         targetY = target.top - viewport.top;
         targetWidth = target.width;
@@ -103,74 +110,101 @@ export function ApproachFilm({
 
       const draw = () => {
         if (!context) return;
-        let index = requested;
-        for (let distance = 0; distance < frameCount; distance++) {
-          const previous = requested - distance;
-          const next = requested + distance;
-          if (available[previous] || available[next]) {
-            index = available[previous] ? previous : next;
-            break;
-          }
-        }
-        if (!available[index] || index === drawn) return;
+        const index = nearestFrame(requested, frameCount, (i) => available[i]);
+        if (index < 0 || index === drawn) return;
         context.drawImage(frames[index], 0, 0, drawing.width, drawing.height);
         drawn = index;
         drawing.dataset.frame = String(index + 1);
       };
 
+      // Keep the decode queue short and follow changes in scroll direction.
+      const fillQueue = () => {
+        while (!disposed && loading < 3) {
+          const index = nearestFrame(requested, frameCount, (i) => !frames[i]);
+          if (index < 0) return;
+          const frame = new window.Image();
+          frames[index] = frame;
+          loading++;
+          frame.src = frameURL(index);
+          frame
+            .decode()
+            .then(() => {
+              if (disposed) return;
+              available[index] = true;
+              if (!queuedDraw && requested !== drawn) {
+                queuedDraw = requestAnimationFrame(() => {
+                  queuedDraw = 0;
+                  draw();
+                });
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              loading--;
+              fillQueue();
+            });
+        }
+      };
       const preload = new IntersectionObserver(
         ([entry]) => {
           if (!entry.isIntersecting) return;
           preload.disconnect();
-          [
-            0,
-            frameCount - 1,
-            ...Array.from({ length: frameCount - 2 }, (_, index) => index + 1),
-          ].forEach((index) => {
-            const frame = new window.Image();
-            frames[index] = frame;
-            frame.onload = () => {
-              available[index] = true;
-              draw();
-            };
-            frame.src = frameURL(index);
-          });
+          fillQueue();
         },
-        { rootMargin: "135% 0px" },
+        { rootMargin: "125% 0px" },
       );
       preload.observe(root);
 
       const paint = ({ progress }: ScrollTrigger) => {
         const intro = clamp(progress / 0.16);
-        const sequence = clamp((progress - 0.07) / 0.66);
-        const split = easeReveal(clamp((progress - 0.73) / 0.27));
-        const copy = clamp((split - 0.54) / 0.33);
+        const sequence = clamp((progress - 0.04) / 0.66);
+        const split = easeReveal(clamp((progress - 0.66) / 0.34));
         const complete = progress >= 0.999;
-        const left = targetX * split;
-        const top = targetY * split;
-        const width = viewportWidth + (targetWidth - viewportWidth) * split;
-        const height = viewportHeight + (targetHeight - viewportHeight) * split;
-        const bottom = top + height;
-        const shiftX = vertical ? 0 : Math.max(0, left + width + 30 - copyLeft);
-        const shiftY = vertical ? Math.max(0, bottom + 26 - copyTop) : 0;
-        const stackOpacity = clamp((stackTop - bottom - 16) / 72) * copy;
+        const frame = Math.round(sequence * (frameCount - 1));
+        if (frame !== requested) {
+          requested = frame;
+          draw();
+        }
+        if (intro !== lastIntro) {
+          lastIntro = intro;
+          overlay.style.setProperty("--approach-intro", String(intro));
+        }
 
-        requested = Math.round(sequence * (frameCount - 1));
-        draw();
-        panel.style.setProperty("--approach-intro", String(intro));
-        panel.style.setProperty("--approach-blur", (1 - intro) * 38 + "px");
-        panel.style.setProperty("--approach-cream", String(clamp(split * 2.5)));
-        panel.style.setProperty("--approach-copy", String(copy));
-        panel.style.setProperty("--approach-copy-x", shiftX + "px");
-        panel.style.setProperty("--approach-copy-y", shiftY + "px");
-        panel.style.setProperty(
-          "--approach-stack",
-          String(Math.max(stackOpacity, complete ? 1 : 0)),
-        );
-        overlay.style.left = left + "px";
-        overlay.style.top = top + "px";
-        overlay.style.width = width + "px";
-        overlay.style.height = height + "px";
+        if (
+          split !== lastSplit &&
+          viewportWidth &&
+          viewportHeight &&
+          targetWidth &&
+          targetHeight
+        ) {
+          lastSplit = split;
+          const left = targetX * split;
+          const top = targetY * split;
+          const width = viewportWidth + (targetWidth - viewportWidth) * split;
+          const height =
+            viewportHeight + (targetHeight - viewportHeight) * split;
+          const bottom = top + height;
+          const scale = filmScale(viewportWidth, viewportHeight, width, height);
+          overlay.style.transform = `translate3d(${left}px, ${top}px, 0) scale(${scale.x}, ${scale.y})`;
+          drawing.style.transform = `scale(${scale.imageX}, ${scale.imageY})`;
+          const copy = clamp((split - 0.45) / 0.5);
+          const shiftX = vertical
+            ? 0
+            : Math.max(0, left + width + 30 - copyLeft);
+          const shiftY = vertical ? Math.max(0, bottom + 26 - copyTop) : 0;
+          panel.style.setProperty(
+            "--approach-cream",
+            String(clamp(split * 2.5)),
+          );
+          copyBlock.style.opacity = String(copy);
+          copyBlock.style.transform = `translate3d(${shiftX}px, ${shiftY}px, 0)`;
+          if (stack) {
+            const clearance = clamp((stackTop - bottom - 16) / 72);
+            stack.style.opacity = String(
+              Math.max(clearance * copy, clamp((split - 0.88) / 0.12)),
+            );
+          }
+        }
 
         if (inner.inert !== !complete) inner.inert = !complete;
         root.toggleAttribute("data-settled", complete);
@@ -199,18 +233,21 @@ export function ApproachFilm({
       paint(trigger);
 
       const observer = new ResizeObserver(() => {
-        cancelAnimationFrame(measureFrame);
-        measureFrame = requestAnimationFrame(() => trigger.refresh());
+        measure();
+        paint(trigger);
       });
       observer.observe(slot);
+      observer.observe(overlay);
 
       return () => {
+        disposed = true;
         preload.disconnect();
         observer.disconnect();
-        cancelAnimationFrame(measureFrame);
-        frames.forEach((frame) => {
-          frame.onload = null;
-        });
+        cancelAnimationFrame(queuedDraw);
+        panel.style.removeProperty("--approach-cream");
+        copyBlock.style.removeProperty("opacity");
+        copyBlock.style.removeProperty("transform");
+        stack?.style.removeProperty("opacity");
         drawing.removeAttribute("data-frame");
         context?.clearRect(0, 0, drawing.width, drawing.height);
         inner.inert = false;
@@ -319,6 +356,7 @@ export function ApproachFilm({
         <div
           id={anchor}
           className="approach-destination"
+          role="region"
           ref={destination}
           tabIndex={-1}
           aria-labelledby={anchor + "-title"}

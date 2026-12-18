@@ -1,4 +1,5 @@
 import type { Field, TextField } from "payload";
+import { isLinkDestination } from "../lib/navigation";
 export const text = (
   name: string,
   label: string,
@@ -28,10 +29,10 @@ export const link = (name: string, label: string): Field => ({
       label: "Destino",
       type: "text",
       required: true,
-      validate: (v: unknown) =>
-        typeof v === "string" && /^(#[\w-]+|https?:\/\/|mailto:)/.test(v)
+      validate: (value: unknown) =>
+        isLinkDestination(value)
           ? true
-          : "Use uma âncora #secao, URL http(s) ou mailto.",
+          : "Use uma âncora #secao, caminho /projetos, URL http(s) ou mailto.",
     },
   ],
 });

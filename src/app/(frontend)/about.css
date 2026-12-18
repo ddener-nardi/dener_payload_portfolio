@@ -25,7 +25,6 @@
 .atlas-scene {
   position: relative;
   isolation: isolate;
-  opacity: var(--atlas-alpha, 1);
   overflow: clip;
   background: var(--color-cream);
 }
@@ -56,11 +55,10 @@
   display: flex;
   align-items: stretch;
   width: 100%;
-  transform: translate3d(calc(var(--chapter-position, 0) * -100%), 0, 0);
   touch-action: pan-y;
 }
 .atlas-sequence[data-motion] .atlas-panorama {
-  will-change: transform;
+  transform: translate3d(0, 0, 0);
 }
 .atlas-panel {
   position: relative;
@@ -70,7 +68,6 @@
 .atlas-sequence:not([data-motion]) .atlas-panorama {
   display: grid;
   gap: clamp(64px, 7vw, 112px);
-  transform: none;
 }
 
 .atlas-kicker {

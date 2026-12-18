@@ -4,7 +4,7 @@ Next.js App Router + React + Payload CMS 3 + PostgreSQL + Tailwind 4 + Tailwind 
 
 ## Etapa atual
 
-**Fundação e hero para validação.** As seis seções estão cadastradas no banco, mas somente a hero tem implementação visual. Não avançar para Projetos sem a validação de Dener. Os links para seções futuras mostram um aviso de etapa pendente. Não há envio de e-mail implementado nesta etapa.
+**Portfólio e blog.** A Home possui hero editorial, carrossel de projetos, atlas pessoal, transição verde, abordagem e contato. As rotas de estudos de caso e os artigos do blog têm metadados próprios, dados estruturados, sitemap e robots.txt. O conteúdo da Home e a coleção Projetos são editáveis no Payload. O blog está definido em src/lib/blog.ts.
 
 ## Desenvolvimento
 
@@ -23,9 +23,10 @@ O PostgreSQL fica em 127.0.0.1:5437 com volume exclusivo deste compose. O banco 
 - **Páginas → Portfólio Dener Nardi:** textos, CTAs, fotos, SEO, ordem das seis seções. Publicar para aparecer no site.
 - **Identidade e navegação:** logos, cores, header, loading, duração de entrada, transições e luz Three.js.
 - **Mídias:** uploads, texto alternativo e recortes.
-- **Projetos:** Nativa, Orbit e Forma, atualmente conceituais e substituíveis.
+- **Projetos:** Nativa, Orbit, Forma e Van Gogh Gallery, estudos conceituais com páginas próprias. A descrição editorial dos estudos está em src/lib/project-editorial.ts.
+- **Blog:** artigos em src/lib/blog.ts, com links internos para estudos de caso.
 
-Os componentes consultam a Local API do Payload no servidor, respeitando acesso público e publicação. Não há fallback de conteúdo hardcoded no frontend. Fontes web são recursos de build em `public/fonts`; as fotos e logos são importadas pelo seed para a biblioteca de mídias e servidas pelo Payload.
+Os componentes consultam a Local API do Payload no servidor, respeitando acesso público e publicação. Os dados de identidade, projetos e blocos da Home vêm do CMS. Os artigos e textos editoriais dos estudos de caso são versionados no código. Fontes web são recursos de build em `public/fonts`; as fotos e logos são importadas pelo seed para a biblioteca de mídias e servidas pelo Payload.
 
 ## Estrutura
 
@@ -44,6 +45,12 @@ Com o servidor ativo, `node --import tsx --env-file=.env scripts/verify-cms.ts` 
 Auditoria inicial: Sharp atualizado e DOMPurify fixado em 3.4.17 por override. Não restaram alertas altos ou críticos; há 11 alertas transitivos baixos/moderados em dependências do Payload/Drizzle. Não executar `npm audit fix --force`: a sugestão atual regride o adapter do Payload para uma versão incompatível. Reavaliar atualizações dessas dependências antes da publicação.
 
 Referência visual e especificação: `docs/guia-de-implementacao.md` e `docs/referencias/`. As medidas móveis são adaptações da referência desktop, pendentes de validação visual. O guia original menciona caminhos da pasta de design; neste projeto as imagens de importação ficam em `seed-assets` e as fontes em `public/fonts`.
+
+## Deploy na Hostinger VPS com Coolify
+
+O Dockerfile usa Node 24 Alpine, npm e o build standalone do Next.js. O guia de produção inclui configuração do PostgreSQL, volume persistente, variáveis de ambiente, migrações, seed inicial, healthcheck e cuidados para uma VPS de 4 GB de RAM.
+
+[Guia de deploy no Coolify](docs/deploy-coolify.md)
 
 ## Primeiro deploy na Vercel
 
@@ -79,11 +86,11 @@ O seed cria a Home, as configurações, os projetos e as imagens padrão nos ser
 
 Conecte o repositório Git ou vincule a pasta local com o Vercel CLI. Configure estas variáveis no ambiente **Production** antes do primeiro deploy. Em um envio pelo CLI, o arquivo .vercelignore exclui o .env e as mídias locais do pacote enviado à Vercel.
 
-| Variável | Valor |
-| --- | --- |
-| `DATABASE_URL` | URL **pooled** do Neon, cujo host contém `-pooler`. |
-| `PAYLOAD_SECRET` | Segredo exclusivo de produção, igual ao usado no bootstrap. Gere com `node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"`. |
-| `BLOB_READ_WRITE_TOKEN` | Token do armazenamento Blob público. Verifique o ambiente atribuído pela integração. |
+| Variável                 | Valor                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | URL **pooled** do Neon, cujo host contém `-pooler`.                                                                                                                       |
+| `PAYLOAD_SECRET`         | Segredo exclusivo de produção, igual ao usado no bootstrap. Gere com `node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"`.                     |
+| `BLOB_READ_WRITE_TOKEN`  | Token do armazenamento Blob público. Verifique o ambiente atribuído pela integração.                                                                                      |
 | `NEXT_PUBLIC_SERVER_URL` | Origem HTTPS do site que também serve o Admin, como `https://seu-portfolio.vercel.app` ou o domínio próprio. Use a origem sem caminho e faça um novo deploy ao alterá-la. |
 
 `POSTGRES_USER`, `POSTGRES_PASSWORD` e `POSTGRES_DB` são do Docker Compose local. Preview, se habilitado, deve usar os mesmos nomes com banco, armazenamento, segredo e origem próprios. O Admin usa os controles de origem do Payload. A rota relativa `/api/media/file/…` permite ao `next/image` otimizar imagens do site sem `images.remotePatterns`. Se no futuro forem usadas URLs absolutas do Blob, configure somente o host específico do armazenamento.
